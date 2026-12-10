@@ -1,0 +1,26 @@
+{
+  "_exampleOnly": "Schema example only. No camera or performance measurements were taken.",
+  "schemaVersion": 1,
+  "durationMs": 30000,
+  "sampleCount": 0,
+  "averageFps": 0,
+  "p5Fps": 0,
+  "droppedFrames": 0,
+  "stageTimingsMs": {
+    "pose": { "mean": 0, "p95": 0 },
+    "segmentation": { "mean": 0, "p95": 0 },
+    "lighting": { "mean": 0, "p95": 0 },
+    "deform": { "mean": 0, "p95": 0 },
+    "fillOcclusion": { "mean": 0, "p95": 0 },
+    "render": { "mean": 0, "p95": 0 },
+    "total": { "mean": 0, "p95": 0 }
+  },
+  "delegates": { "pose": "unknown", "segmentation": null },
+  "renderer": "Google SwiftShader (example only)",
+  "softwareRenderer": true,
+  "camera": { "width": 0, "height": 0 },
+  "renderScale": 1,
+  "qualityLevel": 0,
+  "browser": "Chrome",
+  "operatingSystem": "Windows"
+}

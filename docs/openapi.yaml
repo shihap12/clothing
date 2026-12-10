@@ -1,0 +1,314 @@
+openapi: 3.1.0
+info:
+  title: Clothing Store API
+  version: 1.0.0
+  description: |
+    REST API for the single-store clothing website with live camera try-on.
+    All bodies are JSON unless noted. Errors use `{ error: { code, message, details? } }` (messages in Arabic).
+    Auth: short-lived bearer access token; refresh token in an httpOnly cookie (path /api/auth) with
+    double-submit CSRF (`csrf_token` cookie echoed in `X-CSRF-Token`). Roles: owner, staff, customer.
+servers:
+  - url: http://localhost:4000/api
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: integer } }
+    Slug: { name: slug, in: path, required: true, schema: { type: string } }
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    PageSize: { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties: { code: { type: string }, message: { type: string }, details: {} }
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string }
+        phone: { type: [string, 'null'] }
+        role: { type: string, enum: [owner, staff, customer] }
+        mustChangePassword: { type: boolean }
+    Session:
+      type: object
+      properties: { accessToken: { type: string }, user: { $ref: '#/components/schemas/User' } }
+    ProductCard:
+      type: object
+      properties:
+        id: { type: integer }
+        slug: { type: string }
+        nameAr: { type: string }
+        basePrice: { type: number }
+        compareAtPrice: { type: [number, 'null'] }
+        garmentType: { type: string, enum: [top, dress, bottom, other] }
+        isPublished: { type: boolean }
+        isFeatured: { type: boolean }
+        hasTryOn: { type: boolean }
+        coverUrl: { type: [string, 'null'] }
+    Variant:
+      type: object
+      properties:
+        id: { type: integer }
+        colorNameAr: { type: string }
+        colorHex: { type: string }
+        size: { type: string }
+        sku: { type: string }
+        priceOverride: { type: [number, 'null'] }
+        stockQty: { type: integer }
+        fitScale: { type: [number, 'null'] }
+        garmentAssetId: { type: [integer, 'null'] }
+        isActive: { type: boolean }
+    ProductDetail:
+      allOf:
+        - $ref: '#/components/schemas/ProductCard'
+        - type: object
+          properties:
+            descriptionAr: { type: [string, 'null'] }
+            tryonPrompt: { type: [string, 'null'] }
+            images: { type: array, items: { type: object, properties: { id: { type: integer }, url: { type: string }, altAr: { type: [string, 'null'] }, sortOrder: { type: integer } } } }
+            variants: { type: array, items: { $ref: '#/components/schemas/Variant' } }
+            colors: { type: array, items: { type: object, properties: { colorHex: { type: string }, colorNameAr: { type: string }, hasTryOn: { type: boolean }, sizes: { type: array, items: { type: string } } } } }
+    TryOnAsset:
+      type: object
+      properties:
+        id: { type: integer }
+        productId: { type: integer }
+        colorHex: { type: string }
+        garmentType: { type: string }
+        originalUrl: { type: string }
+        normalizedUrl: { type: [string, 'null'] }
+        tryonPrompt: { type: [string, 'null'] }
+    AdminGarment:
+      allOf:
+        - $ref: '#/components/schemas/TryOnAsset'
+        - type: object
+          properties:
+            status: { type: string, enum: [draft, approved, rejected] }
+            approvedBy: { type: [integer, 'null'] }
+            approvedAt: { type: [string, 'null'], format: date-time }
+    Cart:
+      type: object
+      properties:
+        subtotal: { type: number }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: [integer, 'null'] }
+              variantId: { type: integer }
+              qty: { type: integer }
+              nameAr: { type: string }
+              unitPrice: { type: number }
+              available: { type: boolean }
+    CartLines:
+      type: object
+      required: [items]
+      properties: { items: { type: array, items: { type: object, required: [variantId, qty], properties: { variantId: { type: integer }, qty: { type: integer, minimum: 0, maximum: 20 } } } } }
+    Order:
+      type: object
+      properties:
+        id: { type: integer }
+        orderNumber: { type: string, example: ORD-2026-000123 }
+        status: { type: string, enum: [pending, confirmed, shipped, delivered, cancelled] }
+        paymentMethod: { type: string, enum: [cod, online] }
+        paymentStatus: { type: string, enum: [unpaid, paid, refunded] }
+        subtotal: { type: number }
+        shippingFee: { type: number }
+        total: { type: number }
+        currency: { type: string }
+        items: { type: array, items: { type: object } }
+        history: { type: array, items: { type: object } }
+    CreateOrder:
+      type: object
+      required: [items, customer_name, customer_phone, city, address]
+      properties:
+        items: { type: array, items: { type: object, properties: { variantId: { type: integer }, qty: { type: integer } } } }
+        customer_name: { type: string }
+        customer_phone: { type: string }
+        city: { type: string }
+        address: { type: string }
+        notes: { type: string }
+        payment_method: { type: string, enum: [cod, online], default: cod }
+security: []
+paths:
+  /health:
+    get: { summary: Liveness, responses: { '200': { description: OK } } }
+  /auth/register:
+    post:
+      tags: [auth]
+      requestBody: { content: { application/json: { schema: { type: object, required: [name, email, password], properties: { name: { type: string }, email: { type: string }, phone: { type: string }, password: { type: string, minLength: 8 } } } } } }
+      responses: { '201': { description: Session, content: { application/json: { schema: { $ref: '#/components/schemas/Session' } } } }, '409': { $ref: '#/components/responses/Error' } }
+  /auth/login:
+    post:
+      tags: [auth]
+      description: Rate limited; temporary lockout after repeated failures (429 LOCKED).
+      requestBody: { content: { application/json: { schema: { type: object, required: [email, password], properties: { email: { type: string }, password: { type: string } } } } } }
+      responses: { '200': { description: Session, content: { application/json: { schema: { $ref: '#/components/schemas/Session' } } } }, '401': { $ref: '#/components/responses/Error' }, '429': { $ref: '#/components/responses/Error' } }
+  /auth/refresh:
+    post: { tags: [auth], description: 'Cookie + X-CSRF-Token. Rotates the refresh token.', responses: { '200': { description: Session }, '401': { $ref: '#/components/responses/Error' }, '403': { $ref: '#/components/responses/Error' } } }
+  /auth/logout:
+    post: { tags: [auth], description: 'Cookie + X-CSRF-Token. Revokes the refresh token.', responses: { '204': { description: Logged out } } }
+  /auth/forgot-password:
+    post: { tags: [auth], requestBody: { content: { application/json: { schema: { type: object, properties: { email: { type: string } } } } } }, responses: { '200': { description: Always OK (does not reveal accounts) } } }
+  /auth/reset-password:
+    post: { tags: [auth], requestBody: { content: { application/json: { schema: { type: object, properties: { token: { type: string }, password: { type: string } } } } } }, responses: { '200': { description: OK }, '400': { $ref: '#/components/responses/Error' } } }
+  /auth/me:
+    get: { tags: [auth], security: [{ bearer: [] }], responses: { '200': { description: Current user } } }
+    put: { tags: [auth], security: [{ bearer: [] }], requestBody: { content: { application/json: { schema: { type: object, properties: { name: { type: string }, phone: { type: [string, 'null'] } } } } } }, responses: { '200': { description: Updated user } } }
+  /auth/change-password:
+    post: { tags: [auth], security: [{ bearer: [] }], requestBody: { content: { application/json: { schema: { type: object, properties: { currentPassword: { type: string }, newPassword: { type: string } } } } } }, responses: { '200': { description: OK } } }
+  /settings:
+    get: { tags: [catalog], summary: Public store settings (no AI or secret keys), responses: { '200': { description: Settings } } }
+  /categories:
+    get: { tags: [catalog], responses: { '200': { description: Active categories } } }
+  /products:
+    get:
+      tags: [catalog]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - { name: category, in: query, schema: { type: string } }
+        - { name: size, in: query, schema: { type: string } }
+        - { name: color, in: query, schema: { type: string, example: '#284682' } }
+        - { name: minPrice, in: query, schema: { type: number } }
+        - { name: maxPrice, in: query, schema: { type: number } }
+        - { name: hasTryOn, in: query, schema: { type: boolean } }
+        - { name: featured, in: query, schema: { type: boolean } }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: sort, in: query, schema: { type: string, enum: [newest, price_asc, price_desc] } }
+      responses: { '200': { description: Paged products, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/ProductCard' } }, page: { type: integer }, pageSize: { type: integer }, total: { type: integer } } } } } } }
+  /products/{slug}:
+    get: { tags: [catalog], parameters: [{ $ref: '#/components/parameters/Slug' }], responses: { '200': { description: Product, content: { application/json: { schema: { type: object, properties: { product: { $ref: '#/components/schemas/ProductDetail' } } } } } }, '404': { $ref: '#/components/responses/Error' } } }
+  /products/{slug}/tryon-assets:
+    get:
+      tags: [catalog]
+      summary: Approved original and normalized garment photos
+      parameters: [{ $ref: '#/components/parameters/Slug' }, { name: color, in: query, schema: { type: string } }]
+      responses: { '200': { description: Assets, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/TryOnAsset' } } } } } } } }
+  /cart:
+    get: { tags: [cart], security: [{ bearer: [] }], responses: { '200': { description: Server cart, content: { application/json: { schema: { type: object, properties: { cart: { $ref: '#/components/schemas/Cart' } } } } } } } }
+  /cart/quote:
+    post: { tags: [cart], summary: Price a guest (browser) cart, requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/CartLines' } } } }, responses: { '200': { description: Cart } } }
+  /cart/items:
+    put: { tags: [cart], security: [{ bearer: [] }], requestBody: { content: { application/json: { schema: { type: object, properties: { variantId: { type: integer }, qty: { type: integer } } } } } }, responses: { '200': { description: Cart }, '409': { $ref: '#/components/responses/Error' } } }
+  /cart/items/{id}:
+    delete: { tags: [cart], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Cart } } }
+  /cart/merge:
+    post: { tags: [cart], security: [{ bearer: [] }], summary: Merge the guest cart after login (capped by stock), requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/CartLines' } } } }, responses: { '200': { description: Cart } } }
+  /orders:
+    post:
+      tags: [orders]
+      security: [{ bearer: [] }]
+      description: Prices are recomputed on the server; stock is checked and decremented in one transaction.
+      requestBody: { content: { application/json: { schema: { $ref: '#/components/schemas/CreateOrder' } } } }
+      responses: { '201': { description: Created, content: { application/json: { schema: { type: object, properties: { order: { $ref: '#/components/schemas/Order' }, redirectUrl: { type: [string, 'null'] } } } } } }, '409': { $ref: '#/components/responses/Error' } }
+  /orders/mine:
+    get: { tags: [orders], security: [{ bearer: [] }], responses: { '200': { description: My orders } } }
+  /orders/{id}:
+    get: { tags: [orders], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Order (own order, or any order for staff/owner) }, '403': { $ref: '#/components/responses/Error' } } }
+  /tryon/status:
+    get: { tags: [tryon], summary: Live session availability and remaining budget, responses: { '200': { description: Status, content: { application/json: { schema: { type: object, properties: { enabled: { type: boolean }, model: { type: string }, maxSessionSeconds: { type: integer }, activeSessions: { type: integer }, remainingBudgetUsd: { type: number }, reason: { type: [string, 'null'] } } } } } } } }
+  /tryon/session:
+    post:
+      tags: [tryon]
+      summary: Start a Decart Live session and return a restricted, short-lived client token
+      description: |
+        Provide an approved garment for a published product. The server records admission and issues a token
+        restricted to lucy-vton-latest, APP_ORIGINS, 60 seconds and the configured maximum session duration.
+        The browser receives a separate session key for the end endpoint. Camera frames do not pass through the API.
+      parameters: [{ name: X-Session-Id, in: header, schema: { type: string } }]
+      requestBody: { content: { application/json: { schema: { type: object, required: [productId, garmentAssetId], properties: { productId: { type: integer }, garmentAssetId: { type: integer } } } } } }
+      responses:
+        '201': { description: Client token and session key }
+        '404': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /tryon/session/{id}/end:
+    post:
+      tags: [tryon]
+      summary: End a live session; duration and cost are server-calculated
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody: { content: { application/json: { schema: { type: object, required: [sessionKey], properties: { sessionKey: { type: string }, status: { type: string, enum: [completed, aborted] } } } } } }
+      responses: { '200': { description: Ended }, '404': { $ref: '#/components/responses/Error' } }
+  /admin/stats:
+    get: { tags: [admin], security: [{ bearer: [] }], summary: 'Dashboard (staff, owner)', responses: { '200': { description: Stats } } }
+  /admin/products:
+    get: { tags: [admin], security: [{ bearer: [] }], parameters: [{ name: status, in: query, schema: { type: string, enum: [published, draft, tryon_ready] } }], responses: { '200': { description: Paged products } } }
+    post: { tags: [admin], security: [{ bearer: [] }], responses: { '201': { description: Created } } }
+  /admin/products/{id}:
+    get: { tags: [admin], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Product with variants, images, garments } } }
+    put: { tags: [admin], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Updated } } }
+    delete: { tags: [admin], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '204': { description: Deleted } } }
+  /admin/products/{id}/publish:
+    post: { tags: [admin], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], requestBody: { content: { application/json: { schema: { type: object, properties: { is_published: { type: boolean } } } } } }, responses: { '200': { description: Updated } } }
+  /admin/products/{id}/variants:
+    post: { tags: [admin], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '201': { description: Variant }, '409': { $ref: '#/components/responses/Error' } } }
+  /admin/products/{id}/variants/{variantId}:
+    put: { tags: [admin], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }, { name: variantId, in: path, required: true, schema: { type: integer } }], responses: { '200': { description: Variant } } }
+    delete: { tags: [admin], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }, { name: variantId, in: path, required: true, schema: { type: integer } }], responses: { '204': { description: Deleted } } }
+  /admin/products/{id}/images:
+    post: { tags: [admin], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], requestBody: { content: { multipart/form-data: { schema: { type: object, properties: { images: { type: array, items: { type: string, format: binary } } } } } } }, responses: { '201': { description: Images (re-encoded WebP) }, '400': { $ref: '#/components/responses/Error' }, '413': { $ref: '#/components/responses/Error' } } }
+  /admin/products/{id}/images/order:
+    put: { tags: [admin], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], requestBody: { content: { application/json: { schema: { type: object, properties: { order: { type: array, items: { type: integer } } } } } } }, responses: { '200': { description: Images } } }
+  /admin/products/{id}/images/{imageId}:
+    delete: { tags: [admin], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }, { name: imageId, in: path, required: true, schema: { type: integer } }], responses: { '204': { description: Deleted } } }
+  /admin/products/{id}/garments:
+    post:
+      tags: [garments]
+      security: [{ bearer: [] }]
+      summary: Upload or replace a garment photo; validates 512×512 minimum and stores original plus 2048px normalized copy
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody: { content: { multipart/form-data: { schema: { type: object, properties: { image: { type: string, format: binary }, color_hex: { type: string }, color_name_ar: { type: string } } } } } }
+      responses: { '201': { description: Garment, content: { application/json: { schema: { type: object, properties: { garment: { $ref: '#/components/schemas/AdminGarment' } } } } } } }
+  /admin/garments/{id}:
+    get: { tags: [garments], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Garment status + previews } } }
+    delete: { tags: [garments], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '204': { description: Deleted } } }
+  /admin/garments/{id}/approve:
+    post: { tags: [garments], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Approved }, '409': { $ref: '#/components/responses/Error' } } }
+  /admin/garments/{id}/reject:
+    post: { tags: [garments], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Rejected } } }
+  /admin/garments/{id}/unapprove:
+    post: { tags: [garments], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Unapproved } } }
+  /admin/categories:
+    get: { tags: [admin], security: [{ bearer: [] }], responses: { '200': { description: All categories } } }
+    post: { tags: [admin], security: [{ bearer: [] }], responses: { '201': { description: Created } } }
+  /admin/categories/{id}:
+    put: { tags: [admin], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Updated } } }
+    delete: { tags: [admin], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '204': { description: Deleted } } }
+  /admin/orders:
+    get: { tags: [admin], security: [{ bearer: [] }], parameters: [{ name: status, in: query, schema: { type: string } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }, { name: search, in: query, schema: { type: string } }], responses: { '200': { description: Paged orders } } }
+  /admin/orders/{id}:
+    get: { tags: [admin], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Order } } }
+  /admin/orders/{id}/status:
+    put: { tags: [admin], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], description: 'pending → confirmed → shipped → delivered; cancel before delivery restores stock.', requestBody: { content: { application/json: { schema: { type: object, properties: { status: { type: string }, note: { type: string } } } } } }, responses: { '200': { description: Order }, '409': { $ref: '#/components/responses/Error' } } }
+  /admin/orders/{id}/paid:
+    put: { tags: [admin], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], requestBody: { content: { application/json: { schema: { type: object, properties: { paid: { type: boolean } } } } } }, responses: { '200': { description: Order } } }
+  /admin/customers:
+    get: { tags: [admin], security: [{ bearer: [] }], summary: Read-only for staff and owner, responses: { '200': { description: Paged customers } } }
+  /admin/customers/{id}:
+    get: { tags: [admin], security: [{ bearer: [] }], parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Customer + orders } } }
+  /admin/staff:
+    get: { tags: [admin], security: [{ bearer: [] }], summary: Owner only, responses: { '200': { description: Staff list } } }
+    post: { tags: [admin], security: [{ bearer: [] }], summary: Owner only, responses: { '201': { description: Created } } }
+  /admin/staff/{id}:
+    put: { tags: [admin], security: [{ bearer: [] }], summary: Owner only, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '200': { description: Updated } } }
+    delete: { tags: [admin], security: [{ bearer: [] }], summary: Owner only, parameters: [{ $ref: '#/components/parameters/Id' }], responses: { '204': { description: Deleted or deactivated } } }
+  /admin/settings:
+    get: { tags: [admin], security: [{ bearer: [] }], summary: Staff read-only, owner full, responses: { '200': { description: All settings } } }
+    put: { tags: [admin], security: [{ bearer: [] }], summary: Owner only (strict validation), responses: { '200': { description: Updated } } }
+  /admin/tryon/usage:
+    get: { tags: [admin], security: [{ bearer: [] }], parameters: [{ name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { '200': { description: 'Sessions per day/product by status, duration and estimated cost' } } }
+  /admin/tryon/session:
+    post: { tags: [admin], security: [{ bearer: [] }], summary: 'Start an owner-only admin_test session', requestBody: { content: { application/json: { schema: { type: object, required: [productId, garmentAssetId], properties: { productId: { type: integer }, garmentAssetId: { type: integer } } } } } }, responses: { '201': { description: Admin test session }, '403': { $ref: '#/components/responses/Error' } } }
